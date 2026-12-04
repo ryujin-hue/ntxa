@@ -1,0 +1,8 @@
+{
+  // Cloudflare Pages project for NTXA.
+  // Deploy with: npx wrangler pages deploy dist --project-name=ntxa
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ntxa",
+  "compatibility_date": "2026-11-03",
+  "pages_build_output_dir": "dist"
+}

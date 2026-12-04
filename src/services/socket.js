@@ -1,10 +1,10 @@
 import { io } from 'socket.io-client';
-import { API_BASE, isConfigured, onModeChange } from './api.js';
-import { subscribeMock } from './mock.js';
+
+import { getApiBaseUrl, isConfigured, onBackendStatus } from './api.js';
 
 let socket = null;
-let unsubscribeMock = null;
 let connected = false;
+
 const statusListeners = new Set();
 const logListeners = new Set();
 const stateListeners = new Set();
@@ -29,6 +29,16 @@ export function onBotState(fn) {
   return () => stateListeners.delete(fn);
 }
 
+function teardown() {
+  if (socket) {
+    socket.removeAllListeners();
+    socket.disconnect();
+    socket = null;
+  }
+  connected = false;
+  emitStatus();
+}
+
 function handleLog(row) {
   logListeners.forEach((fn) => fn(row));
 }
@@ -37,62 +47,61 @@ function handleState(snap) {
   stateListeners.forEach((fn) => fn(snap));
 }
 
+/**
+ * Opens the realtime connection. Returns null when no backend is configured -
+ * the UI then renders an honest "not connected" state instead of fake events.
+ */
 export function connectSocket() {
   if (socket) return socket;
 
-  if (isConfigured()) {
-    socket = io(API_BASE, {
-      transports: ['websocket', 'polling'],
-      reconnectionDelay: 1000,
-      reconnectionDelayMax: 8000,
-      timeout: 8000,
-    });
-
-    socket.on('connect', () => {
-      connected = true;
-      emitStatus();
-    });
-    socket.on('disconnect', () => {
-      connected = false;
-      emitStatus();
-    });
-    socket.on('log', handleLog);
-    socket.on('bot:state', handleState);
-    socket.on('ext:state', handleState);
-    socket.on('connect_error', () => {
-      connected = false;
-      emitStatus();
-    });
+  const base = getApiBaseUrl();
+  if (!base || !isConfigured()) {
+    connected = false;
+    emitStatus();
+    return null;
   }
 
-  // Mock stream is always available so the realtime panel stays alive in demo mode.
-  unsubscribeMock = subscribeMock(handleLog);
-
-  onModeChange((mode) => {
-    if (mode === 'mock' && socket) {
-      socket.disconnect();
-      socket = null;
-      connected = false;
-      emitStatus();
-    }
+  socket = io(base, {
+    transports: ['websocket', 'polling'],
+    reconnectionDelay: 1000,
+    reconnectionDelayMax: 8000,
+    timeout: 8000,
   });
+
+  socket.on('connect', () => {
+    connected = true;
+    emitStatus();
+  });
+  socket.on('disconnect', () => {
+    connected = false;
+    emitStatus();
+  });
+  socket.on('connect_error', () => {
+    connected = false;
+    emitStatus();
+  });
+  socket.on('log', handleLog);
+  socket.on('bot:state', handleState);
+  socket.on('ext:state', handleState);
 
   return socket;
 }
 
 export function disconnectSocket() {
-  if (socket) {
-    socket.disconnect();
-    socket = null;
-  }
-  if (unsubscribeMock) {
-    unsubscribeMock();
-    unsubscribeMock = null;
-  }
-  connected = false;
-  emitStatus();
+  teardown();
+}
+
+/** Reconnects using the current backend URL (after it is changed in Settings). */
+export function reconnectSocket() {
+  teardown();
+  return connectSocket();
 }
 
 export function isSocketConnected() {
   return connected;
 }
+
+// A changed or cleared backend URL must tear down the old connection.
+onBackendStatus((status) => {
+  if (status === 'unconfigured') teardown();
+});

@@ -5,7 +5,6 @@ import {
   LayoutDashboard,
   Settings2,
   Users,
-  LifeBuoy,
 } from 'lucide-react';
 
 import Brand from './Brand.jsx';
@@ -69,16 +68,7 @@ export default function Sidebar({ open, onClose }) {
         </nav>
 
         <div className="border-t border-line p-3">
-          <a
-            href="https://github.com/agusrev17/raesyacode"
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium text-muted transition-colors hover:bg-raised/60 hover:text-fg"
-          >
-            <LifeBuoy className="h-4 w-4 text-subtle" aria-hidden />
-            Dokumentasi
-          </a>
-          <div className="mt-2 rounded-lg border border-line bg-raised px-3 py-2.5">
+          <div className="rounded-lg border border-line bg-raised px-3 py-2.5">
             <p className="text-2xs text-subtle">Backend</p>
             <p className="mt-0.5 font-mono text-2xs text-muted">Node.js 22.13 · Baileys</p>
           </div>

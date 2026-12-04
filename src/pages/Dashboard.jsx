@@ -10,10 +10,12 @@ import {
   Server,
 } from 'lucide-react';
 
+import BackendNotice from '../components/BackendNotice.jsx';
 import MetricCard from '../components/MetricCard.jsx';
 import LogTerminal from '../components/LogTerminal.jsx';
 import { Badge, Card, CardHeader, EmptyState, StatusDot } from '../components/ui.jsx';
 import { api } from '../services/api.js';
+import { useBackend } from '../lib/backend.js';
 import { formatDuration, formatNumber, relativeTime } from '../lib/format.js';
 
 function Skeleton({ className = '' }) {
@@ -21,17 +23,22 @@ function Skeleton({ className = '' }) {
 }
 
 export default function Dashboard() {
+  const backend = useBackend();
   const [stats, setStats] = useState(null);
   const [bots, setBots] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   const load = useCallback(async () => {
     try {
       const [s, b] = await Promise.all([api.stats(), api.bots()]);
       setStats(s);
       setBots(Array.isArray(b) ? b : []);
-    } catch {
-      /* the API layer already falls back to mock data */
+      setError(null);
+    } catch (err) {
+      setError(err);
+      setStats(null);
+      setBots([]);
     } finally {
       setLoading(false);
     }
@@ -45,6 +52,17 @@ export default function Dashboard() {
 
   const activeBots = bots.filter((b) => b.state?.status === 'connected');
   const offlineBots = bots.filter((b) => b.state?.status !== 'connected');
+
+  if (error && backend.isDown) {
+    return (
+      <BackendNotice
+        configured={backend.configured}
+        error={backend.error || error}
+        onRetry={backend.refresh}
+        checking={backend.checking}
+      />
+    );
+  }
 
   return (
     <div className="space-y-5">
@@ -60,7 +78,7 @@ export default function Dashboard() {
           <>
             <MetricCard
               label="Total Bots"
-              value={formatNumber(stats?.totalBots ?? bots.length)}
+              value={formatNumber(stats?.totalBots ?? 0)}
               icon={Bot}
               hint={`${activeBots.length} aktif · ${offlineBots.length} offline`}
             />
@@ -91,14 +109,20 @@ export default function Dashboard() {
         <MetricCard label="Stiker Hari Ini" value={formatNumber(stats?.stickersToday ?? 0)} icon={Boxes} hint="Audio + non-audio" />
         <MetricCard label="Bot Eksternal" value={formatNumber(stats?.externalTotal ?? 0)} icon={Server} hint="Diunggah dari .zip" />
         <MetricCard label="Sedang Diproses" value={formatNumber(stats?.externalRunning ?? 0)} icon={Activity} hint="Bot eksternal aktif" />
-        <MetricCard label="Tidak Aktif" value={formatNumber(offlineBots.length)} icon={CircleSlash} tone={offlineBots.length ? 'warn' : 'neutral'} hint="Perlu tindakan" />
+        <MetricCard
+          label="Tidak Aktif"
+          value={formatNumber(offlineBots.length)}
+          icon={CircleSlash}
+          tone={offlineBots.length ? 'warn' : 'neutral'}
+          hint="Perlu tindakan"
+        />
       </section>
 
       <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
         <Card className="flex min-h-0 flex-col overflow-hidden">
           <CardHeader
             title="Log Realtime"
-            description="Aliran event Socket.IO dari backend RaesyaCode."
+            description="Aliran event Socket.IO dari backend NTXA."
             icon={Activity}
             actions={
               <Link to="/bots" className="text-xs font-medium text-muted transition-colors hover:text-fg">
@@ -115,8 +139,8 @@ export default function Dashboard() {
             {bots.length === 0 && !loading ? (
               <EmptyState
                 icon={Bot}
-                title="Belum ada bot"
-                description="Sambungkan session WhatsApp pertama untuk memulai."
+                title="Tiada bot"
+                description="Belum ada bot dikemas kini daripada backend. Sambungkan session WhatsApp untuk bermula."
               />
             ) : (
               bots.map((b) => (

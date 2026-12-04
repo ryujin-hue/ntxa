@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Menu, Moon, Radio, Sun } from 'lucide-react';
+import { Menu, Moon, Radio, Sun, Unplug } from 'lucide-react';
 
-import { onSocketStatus } from '../services/socket.js';
+import { useBackend } from '../lib/backend.js';
 
 const TITLES = {
   '/': { title: 'Dashboard & Monitor', hint: 'Ringkasan bot, trafik pesan, dan log realtime.' },
@@ -14,11 +13,17 @@ const TITLES = {
 
 export default function Topbar({ theme, onToggleTheme, onOpenMenu }) {
   const { pathname } = useLocation();
-  const [connected, setConnected] = useState(false);
+  const backend = useBackend();
 
-  useEffect(() => onSocketStatus(setConnected), []);
+  const connected = backend.live;
+  const meta = TITLES[pathname] || { title: 'NTXA', hint: '' };
 
-  const meta = TITLES[pathname] || { title: 'RaesyaCode', hint: '' };
+  const statusLabel = connected ? 'live' : backend.configured ? 'offline' : 'not connected';
+  const statusTitle = connected
+    ? 'Terhubung ke server realtime'
+    : backend.configured
+      ? 'Realtime terputus - backend tidak menjawab'
+      : 'Backend tidak disambung';
 
   return (
     <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-canvas/85 px-4 backdrop-blur-md sm:px-6">
@@ -38,11 +43,22 @@ export default function Topbar({ theme, onToggleTheme, onOpenMenu }) {
 
       <span
         className="hidden items-center gap-1.5 rounded-md border border-line bg-surface px-2 py-1 md:inline-flex"
-        title={connected ? 'Terhubung ke server realtime' : 'Realtime terputus — displaying log terakhir'}
+        title={statusTitle}
       >
-        <Radio className={`h-3 w-3 ${connected ? 'text-accent' : 'text-subtle'}`} aria-hidden />
-        <span className="font-mono text-2xs uppercase tracking-wider text-muted">
-          {connected ? 'live' : 'offline'}
+        {connected ? (
+          <Radio className="h-3 w-3 text-accent" aria-hidden />
+        ) : (
+          <Unplug
+            className={'h-3 w-3 ' + (backend.configured ? 'text-amber-500' : 'text-subtle')}
+            aria-hidden
+          />
+        )}
+        <span
+          className={
+            'font-mono text-2xs uppercase tracking-wider ' + (connected ? 'text-muted' : 'text-amber-500')
+          }
+        >
+          {statusLabel}
         </span>
       </span>
 

@@ -1,41 +1,97 @@
-import { mock } from './mock.js';
+/**
+ * REST client for the NTXA backend.
+ *
+ * The backend URL is resolved at request time so it can be changed at runtime
+ * from the Settings page and persisted in localStorage. When no backend is
+ * configured - or the server cannot be reached - requests fail loudly with a
+ * typed error so the UI can show an honest "not connected" state.
+ */
 
-const rawBase = (import.meta.env.VITE_API_BASE_URL || '').trim();
-export const API_BASE = rawBase.replace(/\/+$/, '');
+const STORAGE_KEY = 'ntxa.apiBaseUrl';
+const ENV_BASE = (import.meta.env.VITE_API_BASE_URL || '').trim();
 
-const listeners = new Set();
-let backendMode = 'unknown'; // 'live' | 'mock' | 'unknown'
+export const BACKEND_UNCONFIGURED = 'BACKEND_UNCONFIGURED';
+export const BACKEND_UNREACHABLE = 'BACKEND_UNREACHABLE';
+export const BACKEND_HTTP_ERROR = 'BACKEND_HTTP_ERROR';
+
+/* ----------------------------- base url handling ---------------------------- */
+
+function sanitize(url) {
+  return String(url || '').trim().replace(/\/+$/, '');
+}
+
+export function getApiBaseUrl() {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (stored && stored.trim()) return sanitize(stored);
+  } catch {
+    /* localStorage unavailable */
+  }
+  return sanitize(ENV_BASE);
+}
+
+export function setApiBaseUrl(url) {
+  const clean = sanitize(url);
+  try {
+    if (clean) localStorage.setItem(STORAGE_KEY, clean);
+    else localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    /* ignore */
+  }
+  return clean;
+}
+
+export function isConfigured() {
+  return getApiBaseUrl().length > 0;
+}
+
+/* ----------------------------- connection state ---------------------------- */
+
+const statusListeners = new Set();
+
+let status = isConfigured() ? 'unknown' : 'unconfigured';
 let lastError = null;
 
-export function onModeChange(fn) {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
-}
-
-function setMode(mode, error = null) {
-  if (backendMode === mode && lastError === error) return;
-  backendMode = mode;
+function setStatus(next, error = null) {
+  if (status === next && lastError === error) return;
+  status = next;
   lastError = error;
-  listeners.forEach((fn) => fn(mode, error));
+  statusListeners.forEach((fn) => fn(status, error));
 }
 
-export function getBackendMode() {
-  return backendMode;
+export function getBackendStatus() {
+  return status;
 }
 
 export function getLastError() {
   return lastError;
 }
 
-export function isConfigured() {
-  return API_BASE.length > 0;
+export function onBackendStatus(fn) {
+  statusListeners.add(fn);
+  return () => statusListeners.delete(fn);
 }
 
+function backendError(code, message) {
+  const err = new Error(message);
+  err.code = code;
+  return err;
+}
+
+/* --------------------------------- requests -------------------------------- */
+
 async function request(method, path, body, options = {}) {
-  if (!isConfigured()) throw new Error('NO_BACKEND');
+  const base = getApiBaseUrl();
+
+  if (!base) {
+    const err = backendError(BACKEND_UNCONFIGURED, 'Backend belum disambung. Tetapkan URL backend dalam halaman Settings.');
+    setStatus('unconfigured', err.message);
+    throw err;
+  }
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), options.timeout || 12000);
+
   try {
     const init = { method, headers: {}, signal: controller.signal };
     if (body instanceof FormData) {
@@ -44,7 +100,17 @@ async function request(method, path, body, options = {}) {
       init.headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(body);
     }
-    const res = await fetch(`${API_BASE}${path}`, init);
+
+    let res;
+    try {
+      res = await fetch(`${base}${path}`, init);
+    } catch (cause) {
+      const err = backendError(BACKEND_UNREACHABLE, `Tidak dapat menghubungi backend di ${base}. Periksa URL, VPN, atau tunnel.`);
+      err.cause = cause;
+      setStatus('disconnected', err.message);
+      throw err;
+    }
+
     const text = await res.text();
     let data = null;
     if (text) {
@@ -54,39 +120,24 @@ async function request(method, path, body, options = {}) {
         data = text;
       }
     }
+
     if (!res.ok) {
-      const message = (data && data.error) || `Terjadi kesalahan (${res.status})`;
-      const err = new Error(message);
+      const message = (data && data.error) || `Permintaan gagal (${res.status})`;
+      const err = backendError(BACKEND_HTTP_ERROR, message);
       err.status = res.status;
+      setStatus('connected', err.message);
       throw err;
     }
+
+    setStatus('connected', null);
     return data;
+  } catch (err) {
+    if (err.code === BACKEND_UNCONFIGURED || err.code === BACKEND_UNREACHABLE || err.code === BACKEND_HTTP_ERROR) throw err;
+    const wrapped = backendError(BACKEND_UNREACHABLE, `Permintaan ke ${base} gagal: ${err.message}`);
+    setStatus('disconnected', wrapped.message);
+    throw wrapped;
   } finally {
     clearTimeout(timeout);
-  }
-}
-
-/**
- * Runs a live request, and transparently falls back to the mock backend when the
- * RaesyaCode server cannot be reached. HTTP errors from a reachable server are
- * surfaced to the caller (they are user-actionable, not connectivity issues).
- */
-async function call(live, fallback, options = {}) {
-  if (!isConfigured()) {
-    setMode('mock');
-    return fallback();
-  }
-  try {
-    const result = await live();
-    setMode('live');
-    return result;
-  } catch (err) {
-    if (err.status) {
-      setMode('live', err.message);
-      throw err;
-    }
-    setMode('mock', err.message);
-    return fallback(options);
   }
 }
 
@@ -101,76 +152,74 @@ const q = (params) => {
 
 export const api = {
   // ----- system -----
-  health: () => call(() => request('GET', '/api/health'), () => mock.health()),
-  stats: () => call(() => request('GET', '/api/stats'), () => mock.stats()),
-  systemInfo: () => call(() => request('GET', '/api/system/info'), () => mock.systemInfo()),
-  saveSystemSettings: (body) => call(() => request('PUT', '/api/system/settings', body), () => mock.saveSystemSettings(body)),
-  restart: () => call(() => request('POST', '/api/system/restart'), () => mock.restart()),
-  backup: () => call(() => request('GET', '/api/system/backup'), () => mock.backup()),
+  health: () => request('GET', '/api/health'),
+  stats: () => request('GET', '/api/stats'),
+  systemInfo: () => request('GET', '/api/system/info'),
+  saveSystemSettings: (body) => request('PUT', '/api/system/settings', body),
+  restart: () => request('POST', '/api/system/restart'),
+  backup: () => request('GET', '/api/system/backup'),
   restore: (file) => {
     const form = new FormData();
     form.append('file', file);
-    return call(() => request('POST', '/api/system/restore', form), () => mock.restore(file));
+    return request('POST', '/api/system/restore', form);
   },
 
   // ----- logs -----
-  logs: (params) => call(() => request('GET', `/api/logs${q(params)}`), () => mock.logs(params)),
-  clearLogs: () => call(() => request('DELETE', '/api/logs'), () => mock.clearLogs()),
+  logs: (params) => request('GET', `/api/logs${q(params)}`),
+  clearLogs: () => request('DELETE', '/api/logs'),
 
   // ----- bots -----
-  bots: () => call(() => request('GET', '/api/bots'), () => mock.bots()),
-  bot: (id) => call(() => request('GET', `/api/bots/${id}`), () => mock.bot(id)),
-  createBot: (body) => call(() => request('POST', '/api/bots', body), () => mock.createBot(body)),
-  updateBot: (id, body) => call(() => request('PUT', `/api/bots/${id}`, body), () => mock.updateBot(id, body)),
-  deleteBot: (id) => call(() => request('DELETE', `/api/bots/${id}`), () => mock.deleteBot(id)),
-  botAction: (id, action) =>
-    call(() => request('POST', `/api/bots/${id}/${action}`), () => mock.botAction(id, action)),
+  bots: () => request('GET', '/api/bots'),
+  bot: (id) => request('GET', `/api/bots/${id}`),
+  createBot: (body) => request('POST', '/api/bots', body),
+  updateBot: (id, body) => request('PUT', `/api/bots/${id}`, body),
+  deleteBot: (id) => request('DELETE', `/api/bots/${id}`),
+  botAction: (id, action) => request('POST', `/api/bots/${id}/${action}`),
 
   // ----- bot settings & rules -----
-  settings: (id) => call(() => request('GET', `/api/bots/${id}/settings`), () => mock.settings(id)),
-  saveSettings: (id, body) => call(() => request('PUT', `/api/bots/${id}/settings`, body), () => mock.saveSettings(id, body)),
-  rules: (id) => call(() => request('GET', `/api/bots/${id}/rules`), () => mock.rules(id)),
-  createRule: (id, body) => call(() => request('POST', `/api/bots/${id}/rules`, body), () => mock.createRule(id, body)),
-  updateRule: (id, ruleId, body) =>
-    call(() => request('PUT', `/api/bots/${id}/rules/${ruleId}`, body), () => mock.updateRule(id, ruleId, body)),
-  toggleRule: (id, ruleId) =>
-    call(() => request('POST', `/api/bots/${id}/rules/${ruleId}/toggle`), () => mock.toggleRule(id, ruleId)),
-  deleteRule: (id, ruleId) =>
-    call(() => request('DELETE', `/api/bots/${id}/rules/${ruleId}`), () => mock.deleteRule(id, ruleId)),
+  settings: (id) => request('GET', `/api/bots/${id}/settings`),
+  saveSettings: (id, body) => request('PUT', `/api/bots/${id}/settings`, body),
+  rules: (id) => request('GET', `/api/bots/${id}/rules`),
+  createRule: (id, body) => request('POST', `/api/bots/${id}/rules`, body),
+  updateRule: (id, ruleId, body) => request('PUT', `/api/bots/${id}/rules/${ruleId}`, body),
+  toggleRule: (id, ruleId) => request('POST', `/api/bots/${id}/rules/${ruleId}/toggle`),
+  deleteRule: (id, ruleId) => request('DELETE', `/api/bots/${id}/rules/${ruleId}`),
 
   // ----- custom code -----
-  code: (id) => call(() => request('GET', `/api/bots/${id}/code`), () => mock.code(id)),
-  saveCode: (id, body) => call(() => request('PUT', `/api/bots/${id}/code`, body), () => mock.saveCode(id, body)),
-  testCode: (id, body) => call(() => request('POST', `/api/bots/${id}/code/test`, body || {}), () => mock.testCode(id)),
+  code: (id) => request('GET', `/api/bots/${id}/code`),
+  saveCode: (id, body) => request('PUT', `/api/bots/${id}/code`, body),
+  testCode: (id, body) => request('POST', `/api/bots/${id}/code/test`, body || {}),
 
-  // ----- groups & broadcast (backend extension routes) -----
-  groups: () => call(() => request('GET', '/api/groups'), () => mock.groups()),
-  updateGroup: (id, body) => call(() => request('PATCH', `/api/groups/${id}`, body), () => mock.updateGroup(id, body)),
-  broadcast: (body) => call(() => request('POST', '/api/broadcast', body), () => mock.broadcast(body)),
+  // ----- groups & broadcast -----
+  groups: () => request('GET', '/api/groups'),
+  updateGroup: (id, body) => request('PATCH', `/api/groups/${id}`, body),
+  broadcast: (body) => request('POST', '/api/broadcast', body),
 
   // ----- sticker studio -----
-  stickers: () => call(() => request('GET', '/api/stickers'), () => mock.stickers()),
-  createSticker: (body) => call(() => request('POST', '/api/stickers', body), () => mock.createSticker(body)),
+  stickers: () => request('GET', '/api/stickers'),
+  createSticker: (body) => request('POST', '/api/stickers', body),
 
   // ----- external bots (.zip upload) -----
-  external: () => call(() => request('GET', '/api/external'), () => mock.external()),
-  createExternal: (form) => call(() => request('POST', '/api/external', form), () => mock.createExternal(form)),
-  externalAction: (id, action) =>
-    call(() => request('POST', `/api/external/${id}/${action}`, {}), () => mock.externalAction(id, action)),
-  deleteExternal: (id) => call(() => request('DELETE', `/api/external/${id}`), () => mock.deleteExternal(id)),
+  external: () => request('GET', '/api/external'),
+  createExternal: (form) => request('POST', '/api/external', form),
+  externalAction: (id, action) => request('POST', `/api/external/${id}/${action}`, {}),
+  deleteExternal: (id) => request('DELETE', `/api/external/${id}`),
 };
 
+/** Probes the configured backend and updates the connection status. */
 export async function probeBackend() {
   if (!isConfigured()) {
-    setMode('mock');
-    return 'mock';
+    const err = backendError(
+      BACKEND_UNCONFIGURED,
+      'Backend belum disambung. Tetapkan URL backend dalam halaman Settings.',
+    );
+    setStatus('unconfigured', err);
+    return 'unconfigured';
   }
   try {
-    await request('GET', '/api/health', undefined, { timeout: 5000 });
-    setMode('live');
-    return 'live';
+    await request('GET', '/api/health', undefined, { timeout: 6000 });
+    return 'connected';
   } catch (err) {
-    setMode(err.status ? 'live' : 'mock', err.message);
-    return err.status ? 'live' : 'mock';
+    return err.code === BACKEND_HTTP_ERROR ? 'connected' : 'disconnected';
   }
 }

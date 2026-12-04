@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   ArchiveRestore,
   Bot,
@@ -11,6 +12,7 @@ import {
   Upload,
 } from 'lucide-react';
 
+import BackendNotice from '../components/BackendNotice.jsx';
 import CodeEditor from '../components/CodeEditor.jsx';
 import RuleEditor from '../components/RuleEditor.jsx';
 import {
@@ -25,12 +27,20 @@ import {
   Select,
   Tabs,
 } from '../components/ui.jsx';
-import { api, API_BASE, isConfigured } from '../services/api.js';
+import { api } from '../services/api.js';
+import { useBackend } from '../lib/backend.js';
 import { formatBytes, formatDuration } from '../lib/format.js';
 import { toast } from '../lib/toast.js';
 
+const TAB_IDS = ['rules', 'code', 'upload', 'settings'];
+
 export default function Builder() {
-  const [tab, setTab] = useState('rules');
+  const backend = useBackend();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = TAB_IDS.includes(searchParams.get('tab')) ? searchParams.get('tab') : 'rules';
+  const [tab, setTab] = useState(initialTab);
+  const [urlInput, setUrlInput] = useState(backend.url);
+  const [loadError, setLoadError] = useState(null);
   const [bots, setBots] = useState([]);
   const [botId, setBotId] = useState('');
   const [rules, setRules] = useState([]);
@@ -54,8 +64,10 @@ export default function Builder() {
       const list = Array.isArray(data) ? data : [];
       setBots(list);
       setBotId((prev) => prev || (list[0] ? String(list[0].id) : ''));
-    } catch {
-      /* mock fallback */
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(err);
+      setBots([]);
     }
   }, []);
 
@@ -72,6 +84,10 @@ export default function Builder() {
       setRules([]);
     }
   }, [botId]);
+
+  useEffect(() => {
+    setUrlInput(backend.url);
+  }, [backend.url]);
 
   const loadCode = useCallback(async () => {
     if (!botId) return;
@@ -195,7 +211,7 @@ export default function Builder() {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'raesyacode-backup.zip';
+        a.download = 'ntxa-backup.zip';
         a.click();
         URL.revokeObjectURL(url);
       }
@@ -266,6 +282,38 @@ export default function Builder() {
     { value: 'settings', label: 'Sistem & Backup' },
   ];
 
+  useEffect(() => {
+    const next = searchParams.get('tab');
+    if (TAB_IDS.includes(next)) setTab(next);
+  }, [searchParams]);
+
+  const changeTab = (next) => {
+    setTab(next);
+    setSearchParams(next === 'rules' ? {} : { tab: next }, { replace: true });
+  };
+
+  const saveBackendUrl = async () => {
+    try {
+      await backend.saveUrl(urlInput);
+      toast('URL backend disimpan dalam localStorage.', 'success');
+      await loadBots();
+      await loadSystem();
+    } catch (err) {
+      toast(err.message || 'Gagal menyimpan URL backend.', 'error');
+    }
+  };
+
+  if (loadError && backend.isDown && tab !== 'settings') {
+    return (
+      <BackendNotice
+        configured={backend.configured}
+        error={backend.error || loadError}
+        onRetry={backend.refresh}
+        checking={backend.checking}
+      />
+    );
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -280,7 +328,7 @@ export default function Builder() {
         {botId && <Badge mono>Bot #{botId}</Badge>}
       </div>
 
-      <Tabs value={tab} onChange={setTab} tabs={tabs} />
+      <Tabs value={tab} onChange={changeTab} tabs={tabs} />
 
       {tab === 'rules' && (
         <RuleEditor rules={rules} onCreate={createRule} onToggle={toggleRule} onDelete={deleteRule} busy={busy} />
@@ -367,20 +415,46 @@ export default function Builder() {
       {tab === 'settings' && (
         <div className="grid gap-4 lg:grid-cols-2">
           <Card>
-            <CardHeader title="Backend API" description="Alamat server RaesyaCode melalui Cloudflare Tunnel." icon={Server} />
+            <CardHeader
+              title="Backend API"
+              description="Alamat server NTXA melalui Cloudflare Tunnel. Disimpan dalam localStorage pelayar ini."
+              icon={Server}
+            />
             <div className="space-y-4 p-4 sm:p-5">
-              <Field label="VITE_API_BASE_URL" htmlFor="api-url">
+              <Field label="URL Backend" htmlFor="api-url" hint="tanpa garis miring di hujung">
                 <Input
                   id="api-url"
-                  value={API_BASE || 'http://localhost:3000'}
-                  readOnly
+                  value={urlInput}
+                  onChange={(e) => setUrlInput(e.target.value)}
+                  placeholder="https://your-tunnel.trycloudflare.com"
                   className="font-mono"
                 />
               </Field>
-              <Notice tone={isConfigured() ? 'accent' : 'warn'} title={isConfigured() ? 'Backend dikonfigurasi' : 'Mode demo aktif'}>
-                {isConfigured()
-                  ? 'Dashboard mengirim permintaan REST dan log realtime ke backend di atas.'
-                  : 'Tetapkan VITE_API_BASE_URL pada tetapan Cloudflare Pages untuk menyambungkan backend sebenar.'}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="primary" icon={Save} onClick={saveBackendUrl} loading={backend.checking}>
+                  Simpan & sambung
+                </Button>
+                <Button variant="secondary" icon={RefreshCw} onClick={backend.refresh} loading={backend.checking}>
+                  Uji sambungan
+                </Button>
+              </div>
+
+              <Notice
+                tone={backend.status === 'connected' ? 'accent' : backend.status === 'unconfigured' ? 'warn' : 'danger'}
+                title={
+                  backend.status === 'connected'
+                    ? 'Backend disambung'
+                    : backend.status === 'unconfigured'
+                      ? 'Backend tidak disambung'
+                      : 'Backend tidak menjawab'
+                }
+              >
+                {backend.status === 'connected'
+                  ? 'Semua permintaan REST dan aliran log Socket.IO dihantar ke backend di atas.'
+                  : backend.status === 'unconfigured'
+                    ? 'Tiada URL backend ditetapkan. Semua modul akan memaparkan keadaan kosong sehingga URL disimpan.'
+                    : backend.error || 'Pelanggan tidak dapat menghubungi pelavan.'}
               </Notice>
 
               {info && (

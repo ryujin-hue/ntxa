@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Bot, Plus, QrCode, KeyRound } from 'lucide-react';
 
+import BackendNotice from '../components/BackendNotice.jsx';
 import BotCard from '../components/BotCard.jsx';
-import { Button, Card, CardHeader, EmptyState, Field, Input, Modal, Notice, Segmented, Textarea } from '../components/ui.jsx';
+import { Button, Card, EmptyState, Field, Input, Modal, Notice, Textarea } from '../components/ui.jsx';
 import { api } from '../services/api.js';
+import { useBackend } from '../lib/backend.js';
 import { toast } from '../lib/toast.js';
 
 export default function Bots() {
+  const backend = useBackend();
   const [bots, setBots] = useState([]);
+  const [loadError, setLoadError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(null);
   const [creating, setCreating] = useState(false);
@@ -19,8 +23,10 @@ export default function Bots() {
     try {
       const data = await api.bots();
       setBots(Array.isArray(data) ? data : []);
-    } catch {
-      /* falls back to mock */
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(err);
+      setBots([]);
     } finally {
       setLoading(false);
     }
@@ -89,6 +95,17 @@ export default function Bots() {
     }
   };
 
+  if (loadError && backend.isDown) {
+    return (
+      <BackendNotice
+        configured={backend.configured}
+        error={backend.error || loadError}
+        onRetry={backend.refresh}
+        checking={backend.checking}
+      />
+    );
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -155,7 +172,7 @@ export default function Bots() {
               id="new-name"
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="Contoh: Raesya Store"
+              placeholder="Contoh: Toko Utama"
               maxLength={60}
               autoFocus
             />

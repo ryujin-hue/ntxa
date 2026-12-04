@@ -15,7 +15,7 @@ export default function Brand({ compact = false, className = '' }) {
       </span>
       {!compact && (
         <span className="min-w-0">
-          <span className="block truncate text-[13px] font-semibold tracking-tight text-fg">RaesyaCode</span>
+          <span className="block truncate text-[13px] font-semibold tracking-tight text-fg">NTXA</span>
           <span className="block truncate text-2xs text-subtle">Bot Control Panel</span>
         </span>
       )}

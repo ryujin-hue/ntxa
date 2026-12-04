@@ -11,8 +11,11 @@ import {
   Wand2,
 } from 'lucide-react';
 
+import BackendNotice from '../components/BackendNotice.jsx';
+import RouteNotice from '../components/RouteNotice.jsx';
 import { Badge, Button, Card, CardHeader, Field, Input, Notice, Switch, Tabs } from '../components/ui.jsx';
 import { api } from '../services/api.js';
+import { useBackend } from '../lib/backend.js';
 import { formatBytes } from '../lib/format.js';
 import { toast } from '../lib/toast.js';
 
@@ -184,6 +187,7 @@ function CanvasPreview({ source, kind, cropMode = 'full', quality = 80, audio = 
 }
 
 export default function StickerStudio() {
+  const backend = useBackend();
   const [tab, setTab] = useState('sound');
 
   // --- sound sticker state ---
@@ -200,13 +204,16 @@ export default function StickerStudio() {
 
   const [submitting, setSubmitting] = useState(false);
   const [jobs, setJobs] = useState([]);
+  const [loadError, setLoadError] = useState(null);
 
   const loadJobs = useCallback(async () => {
     try {
       const data = await api.stickers();
       setJobs(Array.isArray(data) ? data : []);
-    } catch {
-      /* mock fallback */
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(err);
+      setJobs([]);
     }
   }, []);
 
@@ -271,6 +278,27 @@ export default function StickerStudio() {
   };
 
   const recentJobs = useMemo(() => jobs.slice(0, 6), [jobs]);
+
+  if (loadError && backend.isDown) {
+    return (
+      <BackendNotice
+        configured={backend.configured}
+        error={backend.error || loadError}
+        onRetry={backend.refresh}
+        checking={backend.checking}
+      />
+    );
+  }
+
+  if (loadError && loadError.status === 404) {
+    return (
+      <RouteNotice
+        endpoint="GET /api/stickers"
+        title="Endpoint Stiker Tidak Dibekalkan"
+        description="Backend sedang berjalan tetapi tidak menyediakan endpoint stiker. Modul ini akan mula memaparkan sejarah sebenar sebaik sahaja backend menambahkannya."
+      />
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -348,7 +376,7 @@ export default function StickerStudio() {
                     id="pack-author"
                     value={author}
                     onChange={(e) => setAuthor(e.target.value)}
-                    placeholder="Contoh: RaesyaStudio"
+                    placeholder="Contoh: NTXA Studio"
                     maxLength={60}
                   />
                 </Field>

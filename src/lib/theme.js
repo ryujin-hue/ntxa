@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
-const KEY = 'raesyacode.theme';
+const KEY = 'ntxa.theme';
 
 function readTheme() {
   try {

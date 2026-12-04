@@ -7,6 +7,9 @@ export default defineConfig({
     outDir: 'dist',
     sourcemap: false,
     chunkSizeWarningLimit: 900,
+    // Keep fonts as separate files: inlined data: URIs violate a strict CSP
+    // (font-src 'self') when the dashboard is served by the backend.
+    assetsInlineLimit: 0,
   },
   server: {
     port: 5173,

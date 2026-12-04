@@ -8,8 +8,11 @@ import {
   Users,
 } from 'lucide-react';
 
+import BackendNotice from '../components/BackendNotice.jsx';
+import RouteNotice from '../components/RouteNotice.jsx';
 import { Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal, Notice, Select, Switch, Textarea } from '../components/ui.jsx';
 import { api } from '../services/api.js';
+import { useBackend } from '../lib/backend.js';
 import { relativeTime } from '../lib/format.js';
 import { toast } from '../lib/toast.js';
 
@@ -31,7 +34,9 @@ const DAYS = [
 ];
 
 export default function Groups() {
+  const backend = useBackend();
   const [groups, setGroups] = useState([]);
+  const [loadError, setLoadError] = useState(null);
   const [bots, setBots] = useState([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
@@ -49,8 +54,11 @@ export default function Groups() {
       const [g, b] = await Promise.all([api.groups(), api.bots()]);
       setGroups(Array.isArray(g) ? g : []);
       setBots(Array.isArray(b) ? b : []);
-    } catch {
-      /* mock fallback */
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(err);
+      setGroups([]);
+      setBots([]);
     } finally {
       setLoading(false);
     }
@@ -161,6 +169,27 @@ export default function Groups() {
     }
   };
 
+  if (loadError && backend.isDown) {
+    return (
+      <BackendNotice
+        configured={backend.configured}
+        error={backend.error || loadError}
+        onRetry={backend.refresh}
+        checking={backend.checking}
+      />
+    );
+  }
+
+  if (loadError && loadError.status === 404) {
+    return (
+      <RouteNotice
+        endpoint="GET /api/groups"
+        title="Endpoint Senarai Grup Tidak Dibekalkan"
+        description="Backend sedang berjalan tetapi tidak menyediakan endpoint senarai grup. Modul ini akan mula memaparkan data sebenar sebaik sahaja backend menambahkannya."
+      />
+    );
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -204,8 +233,8 @@ export default function Groups() {
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={Users}
-            title="Tidak ada grup"
-            description="Grup akan muncul di sini setelah bot bergabung ke grup WhatsApp."
+            title="Tiada grup"
+            description="Tiada grup dikemas kini daripada backend. Grup akan muncul di sini selepas bot menyertai kumpulan WhatsApp."
           />
         ) : (
           <>

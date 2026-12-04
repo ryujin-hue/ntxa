@@ -1,9 +1,9 @@
 {
-  "name": "raesyacode-dashboard",
+  "name": "ntxa",
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Modern control dashboard for the RaesyaCode WhatsApp Bot platform.",
+  "description": "NTXA - control dashboard for a WhatsApp Bot platform.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
