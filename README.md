@@ -75,6 +75,13 @@ The dashboard subscribes to the RaesyaCode Socket.IO events:
 - `bot:state` — `{ id, status, qr, pairingCode, connectedAt, uptimeSec, lastError, linkedNumber }`
 - `ext:state` — external bot state snapshots
 
+## Live deployment
+
+- Production URL: **https://raesyacode-dashboard.pages.dev**
+- Cloudflare Pages project: `raesyacode-dashboard` (source: GitHub repo `ryujin-hue/raesyacode-dashboard`, branch `main`)
+- Build command `npm run build`, output directory `dist`
+- Every push to `main` triggers an automatic production deployment.
+
 ## Deploying to Cloudflare Pages
 
 1. Push this repository to GitHub.
