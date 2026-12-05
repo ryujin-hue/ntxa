@@ -204,6 +204,10 @@ export default function StickerStudio() {
 
   const [submitting, setSubmitting] = useState(false);
   const [jobs, setJobs] = useState([]);
+  const [bots, setBots] = useState([]);
+  const [sendBotId, setSendBotId] = useState('');
+  const [sendDestination, setSendDestination] = useState('');
+  const [sendingStickerId, setSendingStickerId] = useState(null);
   const [loadError, setLoadError] = useState(null);
 
   const loadJobs = useCallback(async () => {
@@ -219,6 +223,11 @@ export default function StickerStudio() {
 
   useEffect(() => {
     loadJobs();
+    api.bots().then((items) => {
+      const connected = (Array.isArray(items) ? items : []).filter((bot) => bot.state?.status === 'connected');
+      setBots(connected);
+      if (connected.length) setSendBotId(String(connected[0].id));
+    }).catch(() => setBots([]));
   }, [loadJobs]);
 
   const videoTooBig = video ? video.size > MAX_BYTES : false;
@@ -290,6 +299,29 @@ export default function StickerStudio() {
   };
 
   const recentJobs = useMemo(() => jobs.slice(0, 6), [jobs]);
+  const sendSticker = async (stickerId) => {
+    if (!sendBotId) {
+      toast('Tiada bot NTXA yang sedang bersambung ke WhatsApp.', 'error');
+      return;
+    }
+    if (!sendDestination.trim()) {
+      toast('Masukkan nombor WhatsApp penerima dengan kod negara.', 'error');
+      return;
+    }
+    setSendingStickerId(stickerId);
+    try {
+      const result = await api.sendSticker(stickerId, {
+        botId: Number(sendBotId),
+        destination: sendDestination.trim(),
+      });
+      toast(result.delivery === 'sticker' ? 'Stiker berjaya dihantar ke WhatsApp.' : 'Video sound sticker berjaya dihantar ke WhatsApp.', 'success');
+    } catch (err) {
+      toast(err.message || 'Gagal menghantar ke WhatsApp.', 'error');
+    } finally {
+      setSendingStickerId(null);
+    }
+  };
+
 
   if (loadError && backend.isDown) {
     return (
@@ -322,6 +354,37 @@ export default function StickerStudio() {
           { value: 'image', label: 'Stiker Non-Audio', icon: ImageIcon },
         ]}
       />
+
+      {recentJobs.length > 0 && (
+        <Card>
+          <CardHeader title="Hantar ke WhatsApp" description="Pilih bot yang sedang online dan nombor penerima dengan kod negara." icon={Music} />
+          <div className="grid gap-3 p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+            <Field label="Bot WhatsApp" htmlFor="sticker-send-bot">
+              <select id="sticker-send-bot" value={sendBotId} onChange={(e) => setSendBotId(e.target.value)} className="w-full rounded-lg border border-line bg-raised px-3 py-2 text-sm text-fg">
+                <option value="">Pilih bot online</option>
+                {bots.map((bot) => <option key={bot.id} value={bot.id}>{bot.name} · #{bot.id}</option>)}
+              </select>
+            </Field>
+            <Field label="Nombor penerima (kod negara)" htmlFor="sticker-send-destination">
+              <Input id="sticker-send-destination" value={sendDestination} onChange={(e) => setSendDestination(e.target.value)} placeholder="60123456789" />
+            </Field>
+            <div className="text-xs text-subtle sm:col-span-3">Pilih stiker daripada riwayat di bawah untuk menghantarnya.</div>
+          </div>
+          <div className="divide-y divide-line">
+            {recentJobs.map((job) => (
+              <div key={job.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-medium text-fg">{job.packName || (job.kind === 'sound' ? 'Sound sticker' : 'Image sticker')}</p>
+                  <p className="font-mono text-2xs text-subtle">#{job.id} · {job.kind === 'sound' ? 'Video + audio' : 'WhatsApp sticker'} · {job.sizeLabel}</p>
+                </div>
+                <Button size="sm" variant="secondary" onClick={() => sendSticker(job.id)} disabled={!sendBotId || !sendDestination.trim() || sendingStickerId !== null} loading={sendingStickerId === job.id}>
+                  Hantar
+                </Button>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       {tab === 'sound' ? (
         <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
