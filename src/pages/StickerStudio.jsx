@@ -231,17 +231,25 @@ export default function StickerStudio() {
   const imageReady = Boolean(image && !imageTooBig);
 
   const submitSound = async () => {
+    if (!video || !audio) {
+      toast('Pilih fail animasi dan trek audio terlebih dahulu.', 'error');
+      return;
+    }
+    if (!packName.trim()) {
+      toast('Pack Name wajib diisi.', 'error');
+      return;
+    }
+
     setSubmitting(true);
     try {
-      await api.createSticker({
-        kind: 'sound',
-        packName: packName.trim(),
-        author: author.trim(),
-        videoName: video.name,
-        audioName: audio.name,
-        sizeBytes: soundTotal,
-        sizeLabel: formatBytes(soundTotal),
-      });
+      const form = new FormData();
+      form.append('kind', 'sound');
+      form.append('media', video, video.name);
+      form.append('audio', audio, audio.name);
+      form.append('packName', packName.trim());
+      form.append('author', author.trim());
+
+      await api.createSticker(form);
       toast('Stiker audio berhasil dibuat dan dikirim ke API FFmpeg.', 'success');
       setVideo(null);
       setAudio(null);
@@ -256,17 +264,21 @@ export default function StickerStudio() {
   };
 
   const submitImage = async () => {
+    if (!image) {
+      toast('Pilih fail gambar terlebih dahulu.', 'error');
+      return;
+    }
+
     setSubmitting(true);
     try {
-      await api.createSticker({
-        kind: 'image',
-        cropMode,
-        quality,
-        removeBg,
-        imageName: image.name,
-        sizeBytes: image.size,
-        sizeLabel: formatBytes(image.size),
-      });
+      const form = new FormData();
+      form.append('kind', 'image');
+      form.append('media', image, image.name);
+      form.append('cropMode', cropMode);
+      form.append('quality', String(quality));
+      form.append('removeBg', String(removeBg));
+
+      await api.createSticker(form);
       toast('Stiker non-audio berhasil dikonversi ke WebP.', 'success');
       setImage(null);
       await loadJobs();
