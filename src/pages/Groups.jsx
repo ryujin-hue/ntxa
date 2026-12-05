@@ -157,10 +157,41 @@ export default function Groups() {
 
   const sendBroadcast = async () => {
     if (!form.message.trim() || form.groupIds.length === 0) return;
+
+    // A single broadcast request belongs to exactly one WhatsApp bot session.
+    // Split selected groups by their owning bot so every request includes botId.
+    const selectedGroups = groups.filter((group) => form.groupIds.includes(group.id));
+    const groupsByBot = new Map();
+    for (const group of selectedGroups) {
+      const botId = Number(group.botId);
+      if (!Number.isInteger(botId) || botId < 1 || botId > 10000000) {
+        toast(`Bot ID tidak valid untuk grup "${group.name}". Muat semula senarai grup.`, 'error');
+        return;
+      }
+      if (!groupsByBot.has(botId)) groupsByBot.set(botId, []);
+      groupsByBot.get(botId).push(group.id);
+    }
+
+    if (groupsByBot.size === 0) {
+      toast('Tiada grup sah untuk dihantar.', 'error');
+      return;
+    }
+
     setSending(true);
     try {
-      const res = await api.broadcast({ message: form.message.trim(), groupIds: form.groupIds, mode: form.mode });
-      toast(`Broadcast dikirim ke ${res?.sent ?? form.groupIds.length} grup.`, 'success');
+      const results = await Promise.all(
+        [...groupsByBot.entries()].map(([botId, groupIds]) =>
+          api.broadcast({
+            botId,
+            message: form.message.trim(),
+            groupIds,
+            mode: form.mode,
+          }),
+        ),
+      );
+      const sent = results.reduce((total, result) => total + (Number(result?.sent) || 0), 0);
+      const total = results.reduce((count, result) => count + (Number(result?.total) || 0), 0);
+      toast(`Broadcast dikirim ke ${sent}/${total} grup.`, 'success');
       setBroadcastOpen(false);
     } catch (err) {
       toast(err.message || 'Gagal mengirim broadcast.', 'error');
