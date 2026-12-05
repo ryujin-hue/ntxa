@@ -198,6 +198,7 @@ export const api = {
   // ----- sticker studio -----
   stickers: () => request('GET', '/api/stickers'),
   createSticker: (body) => request('POST', '/api/stickers', body),
+  sendSticker: (id, body) => request('POST', `/api/stickers/${id}/send`, body),
 
   // ----- external bots (.zip upload) -----
   external: () => request('GET', '/api/external'),
